@@ -1,0 +1,212 @@
+<!DOCTYPE html>
+<html lang="pl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Moja mapa podróży</title>
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.css">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Sora:wght@600;700&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+:root{--ink:#18232a;--mute:#5d6a71;--card:rgba(255,255,255,.94);--acc:#e8453c;--bus:#e8453c;--train:#178a5f;--car:#8a4fe0;--ferry:#2a7fd4}
+*{box-sizing:border-box}
+html,body{margin:0;height:100%;font:15px/1.5 Inter,system-ui,sans-serif;color:var(--ink)}
+#map{position:fixed;inset:0;background:#d4e6ec}
+.card{position:absolute;z-index:1000;background:var(--card);backdrop-filter:blur(6px);border-radius:16px;box-shadow:0 8px 28px -10px rgba(0,0,0,.35)}
+.head{top:calc(12px + env(safe-area-inset-top));left:12px;padding:14px 18px;max-width:min(380px,calc(100% - 70px))}
+.head h1{font:700 22px/1.1 Sora,sans-serif;margin:0 0 10px}
+.figs{display:flex;gap:16px;flex-wrap:wrap}
+.figs b{display:block;font:700 22px/1 Sora,sans-serif}
+.figs span{font-size:12px;color:var(--mute);white-space:nowrap}
+.legend{bottom:calc(24px + env(safe-area-inset-bottom));left:12px;padding:10px 14px;font-size:13px;color:var(--mute);max-width:calc(100% - 80px)}
+.legend summary{cursor:pointer;font-weight:600;color:var(--ink);list-style:none}
+.legend summary::-webkit-details-marker{display:none}
+.legend div{display:flex;align-items:center;gap:8px;margin-top:6px;white-space:nowrap}
+.legend i{display:inline-block;width:24px;border-top:3.5px solid}
+.legend i.dt{width:11px;height:11px;border:0;border-radius:50%;background:var(--ink)}
+.legend i.pl{width:11px;height:11px;border:2.5px dashed var(--acc);border-radius:50%}
+.legend i.cn{width:16px;height:11px;border:1.5px solid #5b4a6e;background:rgba(232,69,60,.18);border-radius:2px}
+.lbl{background:none;border:0;box-shadow:none;padding:0 0 0 2px;font:600 12.5px Inter,sans-serif;color:var(--ink);text-shadow:0 0 3px #fff,0 0 3px #fff,0 0 3px #fff,0 0 2px #fff}
+.lbl.plan{font-style:italic;color:var(--mute)}
+.lbl::before{display:none}
+.leaflet-popup-content{font:14px/1.45 Inter,sans-serif;margin:12px 14px}
+.leaflet-popup-content b{font-family:Sora,sans-serif}
+.leaflet-control-layers,.leaflet-bar a{border-radius:10px!important}
+.leaflet-bar a{width:40px!important;height:40px!important;line-height:40px!important;font-size:20px!important}
+@media(max-width:600px){.head{padding:12px 14px}.head h1{font-size:19px}.figs{gap:12px}.figs b{font-size:19px}}
+</style>
+</head>
+<body>
+<div id="map"></div>
+<div class="card head"><h1>Moja mapa podróży</h1><div class="figs" id="figs"></div></div>
+<details class="card legend" open>
+  <summary>Legenda</summary>
+  <div><i class="dt"></i>miasto, w którym byłem</div>
+  <div><i class="pl"></i>planowane</div>
+  <div><i style="border-color:var(--bus)"></i>autobus</div>
+  <div><i style="border-color:var(--train)"></i>pociąg</div>
+  <div><i style="border-color:var(--car)"></i>auto</div>
+  <div><i style="border-color:var(--ferry);border-top-style:dashed"></i>prom</div>
+  <div>✈ samolot: tylko kropka</div>
+  <div><i class="cn"></i>odwiedzone kraje</div>
+</details>
+
+<script>
+/* =====================================================================
+   TWOJE DANE: tu dopisujesz nowe miejsca i podróże.
+   Miejsce:  ['Nazwa', szerokość, długość, 'byłem' | 'plan' | 'dom']
+   Podróż:   { skad: 'A', dokad: 'B', czym: 'autobus' | 'pociąg' | 'auto' | 'prom' | 'samolot',
+               plan: true (opcjonalnie), przez: [[szer, dł], ...] (opcjonalnie) }
+   Autobus i auto same idą po drogach. Pociąg i prom idą przez punkty z "przez".
+   ===================================================================== */
+const MIEJSCA = [
+  ['Choszczno', 53.1686, 15.417, 'dom'],
+  ['Szczecin', 53.4285, 14.5528, 'byłem'],
+  ['Poznań', 52.4064, 16.9252, 'byłem'],
+  ['Wrocław', 51.1079, 17.0385, 'byłem'],
+  ['Barcelona', 41.3874, 2.1686, 'byłem'],
+  ['Malta', 35.8989, 14.5146, 'byłem'],
+  ['Kopenhaga', 55.6761, 12.5683, 'byłem'],
+  ['Rovaniemi', 66.5039, 25.7294, 'plan'],
+  ['Zadar', 44.1194, 15.2314, 'byłem'],
+  ['Dubrownik', 42.6507, 18.0944, 'byłem'],
+  ['Bari', 41.1171, 16.8719, 'byłem'],
+  ['Manchester', 53.4808, -2.2426, 'byłem'],
+  ['Bergamo', 45.6983, 9.6773, 'byłem'],
+  ['Budapeszt', 47.4979, 19.0402, 'byłem'],
+  ['Bratysława', 48.1486, 17.1077, 'byłem'],
+  ['Wiedeń', 48.2082, 16.3738, 'byłem'],
+  ['Praga', 50.0755, 14.4378, 'byłem'],
+  ['Berlin', 52.52, 13.405, 'byłem'],
+  ['Londyn', 51.5074, -0.1278, 'byłem'],
+  ['Malmö', 55.605, 13.0038, 'byłem'],
+  ['Mediolan', 45.4642, 9.19, 'byłem'],
+  ['Alicante', 38.3452, -0.481, 'byłem'],
+];
+
+const PODROZE = [
+  { skad: 'Choszczno', dokad: 'Szczecin', czym: 'pociąg', przez: [[53.27, 15.2], [53.3366, 15.0499], [53.37, 14.8]] },
+  { skad: 'Choszczno', dokad: 'Poznań', czym: 'pociąg', przez: [[53.0, 15.62], [52.93, 15.82], [52.882, 16.007], [52.78, 16.2], [52.71, 16.38], [52.58, 16.63], [52.47, 16.82]] },
+  { skad: 'Poznań', dokad: 'Wrocław', czym: 'pociąg', przez: [[52.16, 16.74], [51.8406, 16.5749], [51.6094, 16.8582], [51.37, 16.95]] },
+  { dokad: 'Barcelona', czym: 'samolot' },
+  { dokad: 'Malta', czym: 'samolot' },
+  { dokad: 'Kopenhaga', czym: 'samolot' },
+  { dokad: 'Rovaniemi', czym: 'samolot', plan: true },
+  { dokad: 'Zadar', czym: 'samolot' },
+  { dokad: 'Dubrownik', czym: 'samolot' },
+  { dokad: 'Bari', czym: 'samolot' },
+  { dokad: 'Manchester', czym: 'samolot' },
+  { dokad: 'Bergamo', czym: 'samolot' },
+  { dokad: 'Budapeszt', czym: 'samolot' },
+  { dokad: 'Alicante', czym: 'samolot' },
+  { skad: 'Budapeszt', dokad: 'Bratysława', czym: 'autobus', przez: [[47.56, 18.62], [47.58, 18.4], [47.66, 17.95], [47.687, 17.635], [47.868, 17.27], [48.0, 17.17]] },
+  { skad: 'Bratysława', dokad: 'Wiedeń', czym: 'autobus', przez: [[48.09, 17.07], [48.06, 16.85], [48.1, 16.6], [48.14, 16.47]] },
+  { skad: 'Wiedeń', dokad: 'Bratysława', czym: 'autobus', przez: [[48.14, 16.47], [48.1, 16.6], [48.06, 16.85], [48.09, 17.07]] },
+  { skad: 'Wrocław', dokad: 'Praga', czym: 'autobus', przez: [[51.0, 16.6], [50.96, 16.35], [50.92, 16.1], [50.78, 16.03], [50.7, 16.0], [50.56, 15.91], [50.36, 15.92], [50.21, 15.83], [50.15, 15.4], [50.14, 15.12], [50.1, 14.75]] },
+  { skad: 'Szczecin', dokad: 'Berlin', czym: 'autobus', przez: [[53.34, 14.43], [53.29, 14.24], [53.15, 13.98], [52.98, 13.74], [52.68, 13.59]] },
+  { skad: 'Kopenhaga', dokad: 'Malmö', czym: 'pociąg', przez: [[55.63, 12.65], [55.59, 12.76], [55.58, 12.92]] },
+  { skad: 'Bergamo', dokad: 'Mediolan', czym: 'pociąg', przez: [[45.52, 9.59], [45.5, 9.33], [45.4862, 9.2042]] },
+];
+</script>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/d3/7.9.0/d3.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/topojson-client@3.1.0/dist/topojson-client.min.js"></script>
+<script>
+{
+const COL={autobus:'#e8453c',pociąg:'#178a5f',auto:'#8a4fe0',prom:'#2a7fd4'};
+const P=MIEJSCA.map(([n,la,lo,s])=>({n,ll:[la,lo],s}));
+const byName=n=>P.find(p=>p.n.toLowerCase()===String(n).toLowerCase());
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const hav=(a,b)=>{const r=Math.PI/180,x=Math.sin((b[0]-a[0])*r/2)**2+Math.cos(a[0]*r)*Math.cos(b[0]*r)*Math.sin((b[1]-a[1])*r/2)**2;return 12742*Math.asin(Math.sqrt(x))};
+
+const map=L.map('map',{zoomControl:false,worldCopyJump:true,minZoom:3});
+L.control.zoom({position:'bottomright'}).addTo(map);
+const A='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>';
+const base={
+  'Mapa':L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:19,attribution:A}),
+  'Topograficzna':L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Topo_Map/MapServer/tile/{z}/{y}/{x}',{maxZoom:19,attribution:'&copy; Esri'}),
+  'Satelita':L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',{maxZoom:19,attribution:'Zdjęcia &copy; Esri'})
+};
+base['Mapa'].addTo(map);
+L.control.layers(base,null,{position:'topright'}).addTo(map);
+map.createPane('kraje').style.zIndex=350;
+
+/* ---- miasta ---- */
+const markers=[];
+P.forEach(p=>{
+  const home=p.s==='dom',plan=p.s==='plan';
+  const m=L.circleMarker(p.ll,{radius:home?7.5:6.5,weight:plan?2.5:2.5,color:plan?'#e8453c':'#fff',dashArray:plan?'3 3':null,fillColor:home?'#e8453c':plan?'#fff':'#18232a',fillOpacity:1}).addTo(map);
+  m.bindTooltip(esc(p.n)+(plan?' (plan)':''),{permanent:true,direction:'right',offset:[7,0],className:'lbl'+(plan?' plan':'')});
+  const trips=PODROZE.filter(t=>t.skad===p.n||t.dokad===p.n).map(t=>(t.skad?esc(t.skad)+' → ':'✈ ')+esc(t.dokad)+' <small>('+esc(t.czym)+(t.plan?', plan':'')+')</small>');
+  m.bindPopup('<b>'+esc(p.n)+'</b><br>'+(home?'Dom':plan?'Planowane':'Byłem tutaj')+(trips.length?'<br>'+trips.join('<br>'):''));
+  m._prio=home?0:plan?2:1;markers.push(m);
+});
+function declutter(){
+  const boxes=[];
+  [...markers].sort((a,b)=>a._prio-b._prio).forEach(m=>{
+    const el=m.getTooltip()&&m.getTooltip().getElement();if(!el)return;
+    el.style.visibility='visible';const r=el.getBoundingClientRect();
+    const hit=boxes.some(b=>r.left<b.right&&r.right>b.left&&r.top<b.bottom&&r.bottom>b.top);
+    if(hit)el.style.visibility='hidden';else boxes.push(r);
+  });
+}
+map.on('zoomend moveend',()=>requestAnimationFrame(declutter));
+
+/* ---- trasy ---- */
+let km=0;const kmBy=new Map();
+const sleep=ms=>new Promise(r=>setTimeout(r,ms));
+async function road(a,b){
+  const key='trasa1:'+a+';'+b;
+  try{const c=localStorage.getItem(key);if(c)return JSON.parse(c)}catch(e){}
+  const r=await fetch('https://router.project-osrm.org/route/v1/driving/'+a[1]+','+a[0]+';'+b[1]+','+b[0]+'?overview=full&geometries=geojson');
+  const j=await r.json();if(!j.routes||!j.routes[0])throw new Error('brak trasy');
+  const out={ll:j.routes[0].geometry.coordinates.map(c=>[c[1],c[0]]),km:j.routes[0].distance/1000};
+  try{localStorage.setItem(key,JSON.stringify(out))}catch(e){}
+  return out;
+}
+async function drawTrips(){
+  for(const [i,t] of PODROZE.entries()){
+    if(t.czym==='samolot')continue;
+    const a=byName(t.skad),b=byName(t.dokad);if(!a||!b)continue;
+    const pts=[a.ll,...(t.przez||[]),b.ll];
+    let d=0;for(let k=1;k<pts.length;k++)d+=hav(pts[k-1],pts[k]);
+    const line=L.polyline(pts,{color:COL[t.czym]||COL.autobus,weight:4,opacity:.9,dashArray:t.czym==='prom'?'8 7':t.plan?'2 8':null,lineCap:'round'}).addTo(map);
+    const pop=k=>'<b>'+esc(t.skad)+' → '+esc(t.dokad)+'</b><br>'+esc(t.czym)+(t.plan?' (plan)':'')+' · ok. '+Math.round(k)+' km';
+    line.bindPopup(pop(d));kmBy.set(i,t.plan?0:d);
+    if(t.czym==='autobus'||t.czym==='auto'){
+      try{const r=await road(a.ll,b.ll);line.setLatLngs(r.ll);line.setPopupContent(pop(r.km));kmBy.set(i,t.plan?0:r.km)}catch(e){}
+      await sleep(250);
+    }
+    figs();
+  }
+}
+
+/* ---- kraje i granice ---- */
+let countries=null;
+async function drawCountries(){
+  try{
+    const tj=await (await fetch('https://cdn.jsdelivr.net/npm/world-atlas@2.0.2/countries-50m.json')).json();
+    const feats=topojson.feature(tj,tj.objects.countries).features;
+    const pts=P.filter(p=>p.s!=='plan').map(p=>[p.ll[1],p.ll[0]]);
+    countries=feats.filter(f=>pts.some(c=>{try{return d3.geoContains(f,c)}catch(e){return false}}));
+    L.geoJSON({type:'FeatureCollection',features:countries},{pane:'kraje',interactive:false,style:{stroke:false,fillColor:'#e8453c',fillOpacity:.12}}).addTo(map);
+    L.geoJSON(topojson.mesh(tj,tj.objects.countries,(a,b)=>a!==b),{pane:'kraje',interactive:false,style:{color:'#5b4a6e',weight:1.4,opacity:.6}}).addTo(map);
+    figs();
+  }catch(e){}
+}
+
+function figs(){
+  const v=P.filter(p=>p.s!=='plan').length,pl=P.filter(p=>p.s==='plan').length;
+  let k=0;kmBy.forEach(x=>k+=x);
+  const f=[[v,'miast'],[countries?countries.length:'…','krajów'],[Math.round(k/10)*10,'km lądem'],[PODROZE.filter(t=>t.czym==='samolot'&&!t.plan).length,'lotów'],[pl,'w planach']];
+  document.getElementById('figs').innerHTML=f.map(x=>'<div><b>'+x[0]+'</b><span>'+x[1]+'</span></div>').join('');
+}
+
+const small=innerWidth<600;if(small)document.querySelector('.legend').open=false;
+map.fitBounds(L.latLngBounds(P.map(p=>p.ll)),{paddingTopLeft:[20,small?150:40],paddingBottomRight:[small?20:60,40]});
+figs();declutter();drawCountries();drawTrips();
+}
+</script>
+</body>
+</html>
